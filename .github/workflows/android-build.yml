@@ -5,7 +5,9 @@ on:
     branches: ["main", "develop"]
     paths:
       - "app/**"
+      - "android/**"
       - "gradle/**"
+      - "gradlew"
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - ".github/workflows/android-build.yml"
@@ -27,45 +29,75 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+
+      - name: Detect Android Gradle project
+        id: detect_android
+        run: |
+          if [ -f "./gradlew" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          elif [ -f "./android/gradlew" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "dir=android" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "dir=" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Gradle wrapper (gradlew) found at repository root or ./android/. Skipping Android build until the Android Studio project is added."
+          fi
 
       - name: Setup JDK 17 (Temurin)
-        uses: actions/setup-java@v4
+        if: steps.detect_android.outputs.found == 'true'
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "17"
 
       - name: Setup Gradle with caching
-        uses: gradle/actions/setup-gradle@v4
+        if: steps.detect_android.outputs.found == 'true'
+        uses: gradle/actions/setup-gradle@v5
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Grant execute permission for gradlew
+        if: steps.detect_android.outputs.found == 'true'
+        working-directory: ${{ steps.detect_android.outputs.dir }}
         run: chmod +x gradlew
 
       - name: Run Kotlin unit tests
+        if: steps.detect_android.outputs.found == 'true'
+        working-directory: ${{ steps.detect_android.outputs.dir }}
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Run Android Lint
+        if: steps.detect_android.outputs.found == 'true'
+        working-directory: ${{ steps.detect_android.outputs.dir }}
         run: ./gradlew lintDebug
 
       - name: Assemble Debug APK
+        if: steps.detect_android.outputs.found == 'true'
+        working-directory: ${{ steps.detect_android.outputs.dir }}
         run: ./gradlew assembleDebug
 
       - name: Assemble Release AAB (unsigned check)
+        if: steps.detect_android.outputs.found == 'true'
+        working-directory: ${{ steps.detect_android.outputs.dir }}
         run: ./gradlew bundleRelease
 
       - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
+        if: steps.detect_android.outputs.found == 'true'
+        uses: actions/upload-artifact@v6
         with:
           name: nova-hd-player-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.detect_android.outputs.dir }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
           retention-days: 14
 
       - name: Upload Lint Report
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && steps.detect_android.outputs.found == 'true'
+        uses: actions/upload-artifact@v6
         with:
           name: android-lint-report
-          path: app/build/reports/lint-results-debug.html
+          path: ${{ steps.detect_android.outputs.dir }}/app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
           retention-days: 7
