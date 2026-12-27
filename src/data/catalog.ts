@@ -229,6 +229,305 @@ export interface CodeFile {
 
 export const PROJECT_FILES: CodeFile[] = [
   {
+    path: ".github/workflows/web-ci-cd.yml",
+    name: "web-ci-cd.yml",
+    lang: "YAML",
+    content: `name: Web CI/CD — Build & Deploy
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+      - ".github/workflows/web-ci-cd.yml"
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "web-pages-\${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Typecheck & Build Web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Save dist bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-web-dist
+          path: dist/
+          retention-days: 14
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: \${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy artifact to Pages
+        id: deployment
+        uses: actions/deploy-pages@v4`,
+  },
+  {
+    path: ".github/workflows/android-build.yml",
+    name: "android-build.yml",
+    lang: "YAML",
+    content: `name: Android CI — Build APK & AAB
+
+on:
+  push:
+    branches: ["main", "develop"]
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - ".github/workflows/android-build.yml"
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "android-\${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Test & Assemble Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Gradle with caching
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run Kotlin unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Run Android Lint
+        run: ./gradlew lintDebug
+
+      - name: Assemble Debug APK
+        run: ./gradlew assembleDebug
+
+      - name: Assemble Release AAB (unsigned check)
+        run: ./gradlew bundleRelease
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-hd-player-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+      - name: Upload Lint Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-lint-report
+          path: app/build/reports/lint-results-debug.html
+          retention-days: 7`,
+  },
+  {
+    path: ".github/workflows/release.yml",
+    name: "release.yml",
+    lang: "YAML",
+    content: `name: Release — Web + Signed Android APK
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v3.2.2)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  web-bundle:
+    name: Package Web Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build
+      - name: Archive web dist
+        run: cd dist && zip -r ../nova-hd-web-\${{ github.ref_name }}.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-release-zip
+          path: nova-hd-web-*.zip
+
+  android-signed:
+    name: Build & Sign Release APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: \${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: echo "$KEYSTORE_BASE64" | base64 --decode > app/release.jks
+
+      - name: Build signed Release APK & AAB
+        env:
+          KEYSTORE_PASSWORD: \${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: \${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: \${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease \\
+            -Pandroid.injected.signing.store.file=release.jks \\
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \\
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \\
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
+      - name: Compute SHA-256 checksum
+        run: |
+          sha256sum app/build/outputs/apk/release/*.apk > SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release-assets
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+            SHA256SUMS.txt
+
+      - name: Clean up keystore
+        if: always()
+        run: rm -f app/release.jks
+
+  publish:
+    name: Publish GitHub Release
+    needs: [web-bundle, android-signed]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: release-assets
+
+      - name: Create Release with notes & assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: \${{ inputs.tag || github.ref_name }}
+          name: "NOVA HD Player \${{ inputs.tag || github.ref_name }}"
+          generate_release_notes: true
+          files: |
+            release-assets/*.zip
+            release-assets/*.apk
+            release-assets/*.aab
+            release-assets/SHA256SUMS.txt`,
+  },
+  {
+    path: ".github/dependabot.yml",
+    name: "dependabot.yml",
+    lang: "YAML",
+    content: `version: 2
+
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "web"
+
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "android"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 5
+    labels:
+      - "ci"
+      - "github-actions"`,
+  },
+  {
     path: "app/src/main/java/com/nova/hdplayer/MainActivity.kt",
     name: "MainActivity.kt",
     lang: "Kotlin",

@@ -12,6 +12,7 @@ import {
   Star,
   Tags,
   ThumbsUp,
+  Workflow,
   X,
 } from "lucide-react";
 import Player from "./components/Player";
@@ -19,15 +20,17 @@ import PlaylistPanel from "./components/PlaylistPanel";
 import AndroidView from "./components/AndroidView";
 import FeaturesView from "./components/FeaturesView";
 import ProjectView from "./components/ProjectView";
+import GitHubYamlView from "./components/GitHubYamlView";
 import { CATALOG, type VideoItem } from "./data/catalog";
 
-type Tab = "player" | "android" | "features" | "project";
+type Tab = "player" | "android" | "features" | "project" | "cicd";
 
 const NAV: { id: Tab; label: string; icon: typeof Play }[] = [
   { id: "player", label: "Web Player", icon: MonitorPlay },
   { id: "android", label: "Android App", icon: Smartphone },
   { id: "features", label: "Features", icon: Sparkles },
   { id: "project", label: "Project", icon: GitBranch },
+  { id: "cicd", label: "GitHub YAML", icon: Workflow },
 ];
 
 function load<T>(key: string, fallback: T): T {
@@ -40,7 +43,7 @@ function load<T>(key: string, fallback: T): T {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("player");
+  const [tab, setTab] = useState<Tab>("cicd");
   const [videos, setVideos] = useState<VideoItem[]>(CATALOG);
   const [activeId, setActiveId] = useState(() => load("nova-last", CATALOG[0].id));
   const [favorites, setFavorites] = useState<string[]>(() => load("nova-favorites", []));
@@ -134,9 +137,9 @@ export default function App() {
 
           <div className="ml-auto flex items-center gap-2">
             <button
-              onClick={() => toast("Repository: github.com/nova/hd-player — 2.4k stars")}
+              onClick={() => setTab("cicd")}
               className="hidden h-9 w-9 items-center justify-center rounded-full border border-white/10 text-white/70 transition hover:bg-white/10 hover:text-white sm:flex"
-              title="GitHub"
+              title="GitHub Actions YAML"
             >
               <GitBranch className="h-4.5 w-4.5" />
             </button>
@@ -319,7 +322,8 @@ export default function App() {
 
         {tab === "android" && <AndroidView toast={toast} />}
         {tab === "features" && <FeaturesView toast={toast} />}
-        {tab === "project" && <ProjectView toast={toast} />}
+        {tab === "project" && <ProjectView toast={toast} onOpenCicd={() => setTab("cicd")} />}
+        {tab === "cicd" && <GitHubYamlView toast={toast} />}
       </main>
 
       <footer className="relative z-10 border-t border-white/10 bg-black/30">
@@ -327,7 +331,7 @@ export default function App() {
           <span className="flex items-center gap-2 font-display text-sm font-bold tracking-wider">
             <Play className="h-4 w-4 fill-cyan-300 text-cyan-300" /> NOVA <span className="text-cyan-300">HD</span>
           </span>
-          <p className="text-sm text-white/45">Web + Android media player · Kotlin / Media3 · React / TypeScript · v3.2.1</p>
+          <p className="text-sm text-white/45">Web + Android media player · Kotlin / Media3 · React / TypeScript · GitHub Actions YAML · v3.2.1</p>
           <div className="ml-auto flex items-center gap-2 text-xs text-white/45">
             <span className="flex items-center gap-1">
               <Check className="h-3.5 w-3.5 text-emerald-400" /> All systems operational
